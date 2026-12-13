@@ -12,7 +12,13 @@ from typing import Any
 
 from app.core.email import EmailDeliveryError, EmailMessage
 from app.core.google import GoogleIdentity, GoogleUnavailable, InvalidGoogleToken
-from app.core.media import MediaUnavailable, UploadedImage, check_document, check_image
+from app.core.media import (
+    MediaUnavailable,
+    UploadedImage,
+    UploadedPhoto,
+    check_document,
+    check_image,
+)
 from app.core.sanity import SanityUnavailable
 from app.core.security import CODE_LENGTH
 
@@ -95,6 +101,16 @@ class FakeMediaStore:
         public_id = f"test/profile-photos/{len(self.uploads) + 1}"
         self.uploads[public_id] = data
         return UploadedImage(public_id=public_id, url=f"https://media.test/{public_id}.jpg")
+
+    async def upload_album_photo(self, data: bytes) -> UploadedPhoto:
+        check_image(data)
+        if self.fail_uploads:
+            raise MediaUnavailable()
+        public_id = f"test/album-photos/{len(self.uploads) + 1}"
+        self.uploads[public_id] = data
+        return UploadedPhoto(
+            public_id=public_id, url=f"https://media.test/{public_id}.jpg", width=800, height=600
+        )
 
     async def delete_image(self, public_id: str) -> None:
         self.deleted.append(public_id)

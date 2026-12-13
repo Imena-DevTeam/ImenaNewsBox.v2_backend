@@ -125,6 +125,51 @@ async def test_upload_without_credentials_fails_clearly() -> None:
         await CloudinaryMediaStore(_unconfigured()).upload_profile_photo(JPEG)
 
 
+async def test_album_photos_go_to_their_own_folder_with_their_size(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, Any]] = []
+
+    def fake_upload(file: Any, **options: Any) -> dict[str, Any]:
+        calls.append(options)
+        return {
+            "public_id": "imena-newsbox/test/album-photos/abc",
+            "secure_url": "https://x",
+            "width": 2048,
+            "height": 1365,
+        }
+
+    monkeypatch.setattr("cloudinary.uploader.upload", fake_upload)
+
+    photo = await CloudinaryMediaStore(_configured()).upload_album_photo(JPEG)
+
+    assert (photo.public_id, photo.url) == ("imena-newsbox/test/album-photos/abc", "https://x")
+    assert (photo.width, photo.height) == (2048, 1365)
+    [options] = calls
+    assert options["folder"] == "imena-newsbox/test/album-photos"
+    assert options["format"] == "jpg"
+    assert options["transformation"][0]["width"] == 2048
+
+
+async def test_album_photos_are_checked_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("cloudinary.uploader.upload", pytest.fail)
+
+    with pytest.raises(UnsupportedImage):
+        await CloudinaryMediaStore(_configured()).upload_album_photo(b"not an image")
+
+
+async def test_album_photo_upload_errors_become_media_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def failing_upload(file: Any, **options: Any) -> dict[str, Any]:
+        raise cloudinary.exceptions.GeneralError("boom")
+
+    monkeypatch.setattr("cloudinary.uploader.upload", failing_upload)
+
+    with pytest.raises(MediaUnavailable):
+        await CloudinaryMediaStore(_configured()).upload_album_photo(JPEG)
+
+
 async def test_delete_calls_destroy(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
 

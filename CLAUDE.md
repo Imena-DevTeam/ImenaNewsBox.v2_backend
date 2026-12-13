@@ -38,6 +38,7 @@ src/app/
 ├── posts/               # blog writes and member reads, proxied to Sanity (no posts table)
 ├── comments/            # comments on posts, in Postgres, keyed by the post's Sanity ID
 ├── likes/               # likes on posts (one per member and post); counted by posts/service.py
+├── albums/              # photo albums: rows in Postgres, photos public on Cloudinary
 ├── resources/           # the family's PDF documents; files private on Cloudinary, streamed by the API
 └── <feature>/
     ├── router.py        # thin: parse input → call service → shape response
@@ -123,8 +124,9 @@ docs/                    # human-facing docs: architecture, domain, auth, infras
   - **Comments and likes** live in Postgres, keyed by the post's Sanity ID (decision 79). Their counts and `liked_by_me` are added per request **after** the shared posts cache (`with_reactions`), never cached. Only its author edits a comment; its author, social media managers and admins delete it. Deleting a post through the API deletes its comments and likes.
   - The post schema already exists in Sanity; its fields are listed in `docs/domain.md` (Blog posts). Don't invent others. Studio requires no fields, but **writes through our API require every field**, and reads accept missing ones.
   - **Authors:** each social media manager or admin can be linked to one Sanity `author` (`users.sanity_author_id`, unique; a check constraint keeps plain members without one, and demotion to member unlinks it). A post written through our API is credited to its writer's author, created on their first post if needed. Admins link people who already have an author with `PUT /users/{id}/sanity-author`.
-- **Cloudinary holds profile photos and family documents,** never local files:
+- **Cloudinary holds profile photos, album photos and family documents,** never local files:
   - **Photos:** images up to 5 MB, public. Store the public ID and URL. Delete the old asset when a photo is replaced.
+  - **Album photos** (`/api/v1/albums`, decision 80): the same images, one per upload, stored as a JPEG of at most 2048px a side with their width and height. Any social media manager or admin changes any album; members read them.
   - **Family resources** (`/api/v1/resources`, decision 75): **PDFs only**, at most 10 MB, checked by content. Stored as **private** (`authenticated` raw) files whose signed URL never leaves the server: `GET /resources/{id}/file` streams them to logged-in members (`MediaStore.open_document`). Never return a document URL or public ID to a client.
   - Every member reads documents; **any social media manager or admin** uploads, edits, replaces or deletes any of them (no ownership rule). The categories are a fixed enum (`ResourceCategory`); there's no view count.
 - **Background work is minimal:**

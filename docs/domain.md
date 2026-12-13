@@ -220,6 +220,30 @@ All under `/api/v1/comments`, and all need an access token.
 | `PATCH /{id}` | its author only | `{body}`: changes its words. 403 `not_owner`, 404 `comment_not_found` |
 | `DELETE /{id}` | its author, social media managers and admins | deletes it (204). 403 `not_owner`, 404 `comment_not_found` |
 
+## Photo albums
+
+The family's photographs, gathered by occasion. Every member looks at them; **social media managers and admins** make albums and add or remove photos (no ownership rule: the albums are the family's, like the documents).
+
+- An album has a **title**, and optionally a **place**, the **day it's of** (`taken_on`) and a **description**. Its **slug** is made from the title when it's created (`Fête à Kigali` → `fete-a-kigali`, then `-2`, `-3` for the same title) and **never changes**, so a link to it keeps working after a rename.
+- **Photos** are public images on Cloudinary, like profile photos: JPEG, PNG, WebP or HEIC up to 5 MB, uploaded **one at a time**, checked by content and stored as a JPEG of at most **2048 px** a side (HEIC shows in every browser). Each keeps the **width and height** it was stored at, so a page can lay it out before it arrives. They're kept in the order they were added; an album holds at most **500**.
+- **The cover** is one of the album's own photos, chosen with `cover_photo_id`; without one it's the first photo. Removing the chosen cover makes the first photo the cover again.
+- **Albums are listed** by the day they're of, newest first; undated albums come after, newest made first.
+- Deleting a photo or an album deletes the files from Cloudinary in the background; a lost delete only leaves an unused file.
+
+### Albums API
+
+All under `/api/v1/albums`, and all need an access token.
+
+| Endpoint | Who | Returns |
+|---|---|---|
+| `GET /` | any member | albums with their `cover` (`{id, url, width, height, created_at}` or `null`) and `photo_count`, without their photos, paginated |
+| `POST /` | social media managers and admins | `{title, place?, taken_on?, description?}`: a new, empty album (201, `AlbumRead`) |
+| `GET /{slug}` | any member | one album with its `photos`, in order; 404 `album_not_found` |
+| `PATCH /{id}` | social media managers and admins | send only what changes: `title` (can't be cleared: 400 `title_required`), `place`, `taken_on`, `description` and `cover_photo_id` (null clears them; a cover from elsewhere is 400 `unknown_cover`). The slug stays |
+| `DELETE /{id}` | social media managers and admins | deletes the album and its photos (204) |
+| `POST /{id}/photos` | social media managers and admins | multipart field `image`: adds one photo to the end (201, `{id, url, width, height, created_at}`). Errors: 400 `unsupported_image`, 413 `image_too_large`, 409 `album_full`, 502 `media_unavailable` |
+| `DELETE /{id}/photos/{photo_id}` | social media managers and admins | takes a photo out (204); 404 `photo_not_found` when it isn't in that album |
+
 ## Profile photos
 
 Profile photos are stored in **Cloudinary**: images up to 5 MB. We store the Cloudinary ID and URL, never a local file. When a photo is replaced, the old one is deleted in the background.
