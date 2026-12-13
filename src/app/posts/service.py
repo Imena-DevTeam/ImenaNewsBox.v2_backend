@@ -4,18 +4,24 @@ Posts live in Sanity; there's no posts table. Reads go through one shared in-pro
 keyed by query and never by user. The router checks the login before anything reaches it, and
 every successful write (and the Sanity webhook) clears it. It only works because the free plan
 runs a single instance.
+
+Likes and comments live in Postgres, keyed by the post's Sanity ID. Their counts are added to
+copies of the cached posts for each request (`with_reactions`), never cached themselves.
 """
 
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, Final
 
 from cachetools import TTLCache
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.comments.models import Comment
 from app.core.media import detect_image_format
 from app.core.sanity import Sanity
+from app.likes.models import PostLike
 from app.posts.exceptions import (
     PostNotFound,
     SlugTaken,
@@ -106,6 +112,60 @@ async def list_posts(
         return [], 0
     items = [PostSummary.model_validate(item) for item in result.get("items") or []]
     return items, int(result.get("total") or 0)
+
+
+async def post_exists(sanity: Sanity, post_id: str) -> bool:
+    """Whether a published post with this Sanity ID can be opened (it has a slug). Not
+    cached: it guards writes (a comment, a like), which must not land on a deleted post."""
+    found = await sanity.query(
+        'count(*[_type == "post" && _id == $id && defined(slug.current)])', {"id": post_id}
+    )
+    return bool(found)
+
+
+# --- Likes and comments ---
+
+
+async def with_reactions[P: PostSummary](
+    db: AsyncSession, viewer: User, posts: Sequence[P]
+) -> list[P]:
+    """The posts with their like and comment counts and whether `viewer` likes them, read
+    from Postgres. Applied to copies after the cache, which is shared by every member: one
+    member's `liked_by_me` must never reach another."""
+    ids = [post.id for post in posts]
+    if not ids:
+        return list(posts)
+    likes = {
+        key: count
+        for key, count in await db.execute(
+            select(PostLike.post_id, func.count())
+            .where(PostLike.post_id.in_(ids))
+            .group_by(PostLike.post_id)
+        )
+    }
+    comments = {
+        key: count
+        for key, count in await db.execute(
+            select(Comment.post_id, func.count())
+            .where(Comment.post_id.in_(ids))
+            .group_by(Comment.post_id)
+        )
+    }
+    mine = set(
+        await db.scalars(
+            select(PostLike.post_id).where(PostLike.post_id.in_(ids), PostLike.user_id == viewer.id)
+        )
+    )
+    return [
+        post.model_copy(
+            update={
+                "like_count": likes.get(post.id, 0),
+                "comment_count": comments.get(post.id, 0),
+                "liked_by_me": post.id in mine,
+            }
+        )
+        for post in posts
+    ]
 
 
 async def get_post(sanity: Sanity, slug: str) -> PostRead:
@@ -370,13 +430,19 @@ async def update_post(sanity: Sanity, post_id: str, changes: PostUpdate) -> Post
     return current.model_copy(update=read_fields)
 
 
-async def delete_post(sanity: Sanity, post_id: str) -> None:
-    """Delete a published post (any writer's). Clears the posts cache. Raises `PostNotFound`.
+async def delete_post(db: AsyncSession, sanity: Sanity, post_id: str) -> None:
+    """Delete a published post (any writer's), with its comments and likes. Clears the posts
+    cache. Commits. Raises `PostNotFound`.
 
     Its image stays in Sanity unused. An unpublished Studio draft of it, if one exists, stays
     a draft (our tokens only see published posts), and publishing it would bring it back.
+    A post deleted in the Studio leaves its comments and likes behind: nothing shows them,
+    since they're only ever read beside the post.
     """
     if not await sanity.query('count(*[_type == "post" && _id == $id])', {"id": post_id}):
         raise PostNotFound()
     await sanity.mutate([{"delete": {"id": post_id}}])
     clear_cache()
+    await db.execute(delete(Comment).where(Comment.post_id == post_id))
+    await db.execute(delete(PostLike).where(PostLike.post_id == post_id))
+    await db.commit()
