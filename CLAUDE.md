@@ -39,6 +39,7 @@ src/app/
 ├── comments/            # comments on posts, in Postgres, keyed by the post's Sanity ID
 ├── likes/               # likes on posts (one per member and post); counted by posts/service.py
 ├── albums/              # photo albums: rows in Postgres, photos public on Cloudinary
+├── notifications/       # what's new, worked out from posts, documents, albums and wishes (no table)
 ├── resources/           # the family's PDF documents; files private on Cloudinary, streamed by the API
 └── <feature>/
     ├── router.py        # thin: parse input → call service → shape response
@@ -111,6 +112,7 @@ docs/                    # human-facing docs: architecture, domain, auth, infras
   - Codes are 5 digits, expire after 10 minutes, are single-use and stored hashed, and allow 5 attempts with a 60-second resend cooldown and at most 10 codes per user and purpose in 24 hours. Only the newest code works. Use `issue_code` / `consume_code` in `auth/service.py` for every purpose.
   - Throttling is stored in Postgres, not Redis.
   - The first successful code, accepted invitation or Google login sets `email_verified_at`. When an admin changes a user's email, `email_verified_at` is cleared and a code is sent to the new address (a new invitation instead, if theirs was unaccepted). The user confirms the code with an authenticated endpoint.
+- **Notifications** (`notifications/`, decision 81) are computed per request from the last 30 days, never stored: new posts, documents, albums and wishes to you, never your own doing. `users.notifications_seen_at` splits read from unread, and only `POST /notifications/seen` changes it.
 - **Wishes** have a sender, a **recipient** and the birthday year, and are kept as history; there's no purge.
   - Any member can wish any other member, but not themselves.
   - There's **one wish per sender, recipient and year**, enforced with a unique constraint.
