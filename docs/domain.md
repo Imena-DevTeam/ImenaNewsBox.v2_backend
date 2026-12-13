@@ -166,13 +166,15 @@ All under `/api/v1/posts`, and all need an access token.
 
 | Endpoint | Who | Returns |
 |---|---|---|
-| `GET /` | any member | published posts, newest first, without their body, paginated; `?category=` keeps one category's (exact match). Only posts with a slug are listed, since posts are opened by slug |
+| `GET /` | any member | published posts, newest first, without their body, paginated; `?category=` keeps one category's (exact match). Only posts with a slug are listed, since posts are opened by slug. Each carries `like_count`, `comment_count` and `liked_by_me` (see "Comments and likes") |
 | `POST /` | social media managers and admins | publishes a post credited to you (201, `PostRead`): `{title, slug?, summary, category, published_at?, image_asset_id, body}`. Every field is required except `slug` (made from the title, e.g. "Café 2026!" → `cafe-2026`) and `published_at` (now). Errors: 409 `slug_taken`, 400 `unknown_image` |
 | `POST /images` | social media managers and admins | uploads a post image to Sanity (multipart field `image`: JPEG, PNG or WebP, at most 5 MB, checked by its content). 201 `{asset_id, url}`; send `asset_id` with the post. HEIC isn't accepted here (unlike profile photos): Sanity keeps post images as they are, and most browsers can't show HEIC. An image no post uses stays in Sanity unused |
 | `GET /authors` | admins | every published Sanity author by name, `[{id, name, image_url, user_id}]`, where `user_id` is the member it's linked to (or `null`). For linking authors; not cached |
-| `GET /{slug}` | any member | one published post with its `body` and `updated_at`; 404 `post_not_found` |
+| `GET /{slug}` | any member | one published post with its `body`, `updated_at`, `like_count`, `comment_count` and `liked_by_me`; 404 `post_not_found` |
 | `PATCH /{id}` | social media managers and admins | changes **any** post's fields (by its Sanity ID, which never changes; a slug can). Send only what changes; nothing can be cleared. The author stays the original writer. Returns `PostRead`. Errors: 404 `post_not_found`, 409 `slug_taken`, 400 `unknown_image` |
-| `DELETE /{id}` | social media managers and admins | deletes any post (204). Its image stays in Sanity unused |
+| `DELETE /{id}` | social media managers and admins | deletes any post (204), with its comments and likes. Its image stays in Sanity unused |
+| `PUT /{id}/like` | any member | likes a published post: `{like_count, liked_by_me: true}`. Liking it again changes nothing. 404 `post_not_found` |
+| `DELETE /{id}/like` | any member | takes your like back: `{like_count, liked_by_me: false}`. Doing it when you don't like the post changes nothing |
 | `POST /webhook` | Sanity only, **no login** | clears the posts cache when a post or author changes in the Studio (204). Checked by its `sanity-webhook-signature` instead of a token; 401 `invalid_signature` otherwise. The body is never used. Setup: [Infrastructure → Setting up Sanity](infrastructure.md#setting-up-sanity) |
 
 Any social media manager can edit or delete any post, not only their own: it's one small team running one blog (decision 64's link only decides who a *new* post is credited to).
@@ -194,6 +196,29 @@ Reads accept posts with missing fields (each field can be `null`), so a post mad
 - **Links must be `http://`, `https://` or `mailto:`.** A `javascript:` link would run code in a reader's browser when clicked.
 - **The author is always the writer** and can't be sent. On every new post, the writer's Sanity author takes their current display name.
 - **One transaction:** the writer's author (created if needed) and the post are saved to Sanity together, so a failure leaves nothing half-written.
+
+## Comments and likes
+
+Members comment on posts and like them. Posts live in Sanity, so comments and likes live in Postgres, each pointing at the post's **Sanity ID** (`id` in the posts API), which never changes, unlike its slug.
+
+- **A like** is one row per member and post: liking twice is one like, and unliking a post you don't like changes nothing, so a double tap never shows an error.
+- **A comment** is up to 2000 characters of plain text, trimmed and never empty. It shows its author as members see each other (`UserPublicRead`: no email, no birth year).
+- **Only its author changes a comment**, admins included: nobody puts words in somebody else's mouth. **Its author, any social media manager and any admin can delete it**, so somebody who looks after the blog can take an unkind comment down.
+- **A deactivated author's comments stay**, under their name, like their wishes.
+- A comment or a like is only accepted for a **published post that exists** (404 `post_not_found`). Reading a post's comments never asks Sanity: a post that's gone simply has none to show.
+- **Deleting a post through our API deletes its comments and likes.** A post deleted in the Studio leaves them behind, unseen, since they're only ever read beside their post.
+- **The counts aren't cached.** The posts cache is shared by every member, so `like_count`, `comment_count` and `liked_by_me` are read from Postgres on every request and added to a copy of the cached post: one member's like never reaches another through the cache.
+
+### Comments API
+
+All under `/api/v1/comments`, and all need an access token.
+
+| Endpoint | Who | Returns |
+|---|---|---|
+| `GET /?post_id=` | any member | a post's comments, oldest first, paginated (`post_id` is required) |
+| `POST /` | any member | `{post_id, body}`: comments as you (201, `CommentRead`). 404 `post_not_found` |
+| `PATCH /{id}` | its author only | `{body}`: changes its words. 403 `not_owner`, 404 `comment_not_found` |
+| `DELETE /{id}` | its author, social media managers and admins | deletes it (204). 403 `not_owner`, 404 `comment_not_found` |
 
 ## Profile photos
 

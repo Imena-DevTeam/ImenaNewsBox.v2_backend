@@ -53,6 +53,10 @@ class PostSummary(BaseModel):
     published_at: datetime | None = None
     image: PostImage | None = None
     author: PostAuthor | None = None
+    # From Postgres, per member, after the shared posts cache: never cached themselves.
+    like_count: int = Field(default=0, description="How many members like it.")
+    comment_count: int = Field(default=0, description="How many comments it has.")
+    liked_by_me: bool = Field(default=False, description="Whether you like it.")
 
 
 class PostRead(PostSummary):

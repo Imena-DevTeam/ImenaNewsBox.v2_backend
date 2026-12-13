@@ -13,6 +13,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.auth.router import router as auth_router
+from app.comments.router import router as comments_router
 from app.core.config import Settings, get_settings
 from app.core.database.session import dispose_engine
 from app.core.exceptions import NO_STORE, register_exception_handlers
@@ -76,7 +77,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     api = APIRouter(prefix="/api/v1")
-    for router in (auth_router, users_router, wishes_router, posts_router, resources_router):
+    for router in (
+        auth_router,
+        users_router,
+        wishes_router,
+        posts_router,
+        comments_router,
+        resources_router,
+    ):
         api.include_router(router)
     app.include_router(api)
 

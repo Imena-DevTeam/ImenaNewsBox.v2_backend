@@ -36,6 +36,8 @@ src/app/
 ├── users/               # users (profile fields included), sub-families, promotions, admin user management
 ├── wishes/              # birthday wishes (sender → recipient), upcoming birthdays
 ├── posts/               # blog writes and member reads, proxied to Sanity (no posts table)
+├── comments/            # comments on posts, in Postgres, keyed by the post's Sanity ID
+├── likes/               # likes on posts (one per member and post); counted by posts/service.py
 ├── resources/           # the family's PDF documents; files private on Cloudinary, streamed by the API
 └── <feature>/
     ├── router.py        # thin: parse input → call service → shape response
@@ -118,6 +120,7 @@ docs/                    # human-facing docs: architecture, domain, auth, infras
   - `posts/service.py` uses `SANITY_API_READ_TOKEN` for member reads and `SANITY_API_WRITE_TOKEN` for writes, which are gated by role.
   - Post image uploads go through our API to Sanity's assets endpoint.
   - The Sanity webhook (verified with `SANITY_WEBHOOK_SECRET`) is a backup for cache invalidation.
+  - **Comments and likes** live in Postgres, keyed by the post's Sanity ID (decision 79). Their counts and `liked_by_me` are added per request **after** the shared posts cache (`with_reactions`), never cached. Only its author edits a comment; its author, social media managers and admins delete it. Deleting a post through the API deletes its comments and likes.
   - The post schema already exists in Sanity; its fields are listed in `docs/domain.md` (Blog posts). Don't invent others. Studio requires no fields, but **writes through our API require every field**, and reads accept missing ones.
   - **Authors:** each social media manager or admin can be linked to one Sanity `author` (`users.sanity_author_id`, unique; a check constraint keeps plain members without one, and demotion to member unlinks it). A post written through our API is credited to its writer's author, created on their first post if needed. Admins link people who already have an author with `PUT /users/{id}/sanity-author`.
 - **Cloudinary holds profile photos and family documents,** never local files:

@@ -21,6 +21,8 @@ from app.core.sanity import (
     get_sanity,
     verify_webhook_signature,
 )
+from app.likes import service as likes_service
+from app.likes.schemas import LikeState
 from app.posts import service
 from app.posts.exceptions import WebhookTooLarge
 from app.posts.schemas import (
@@ -49,12 +51,17 @@ MAX_WEBHOOK_BYTES: Final = 1024 * 1024
 
 @router.get("")
 async def list_posts(
-    user: CurrentUser, sanity: SanityApi, params: Annotated[PostListParams, Query()]
+    user: CurrentUser,
+    db: DbSession,
+    sanity: SanityApi,
+    params: Annotated[PostListParams, Query()],
 ) -> Page[PostSummary]:
-    """Published posts, newest first, without their body. `category` keeps one category's."""
+    """Published posts, newest first, without their body. `category` keeps one category's.
+    Each carries its like and comment counts, and whether you like it."""
     items, total = await service.list_posts(
         sanity, offset=params.offset, limit=params.limit, category=params.category
     )
+    items = await service.with_reactions(db, user, items)
     return Page.build(items, params=params, total=total)
 
 
@@ -106,9 +113,11 @@ async def list_authors(admin: AdminUser, db: DbSession, sanity: SanityApi) -> li
 
 
 @router.get("/{slug}")
-async def get_post(slug: Slug, user: CurrentUser, sanity: SanityApi) -> PostRead:
-    """One published post, with its body, by its slug."""
-    return await service.get_post(sanity, slug)
+async def get_post(slug: Slug, user: CurrentUser, db: DbSession, sanity: SanityApi) -> PostRead:
+    """One published post, with its body, by its slug, its like and comment counts, and
+    whether you like it."""
+    [post] = await service.with_reactions(db, user, [await service.get_post(sanity, slug)])
+    return post
 
 
 @router.patch("/{post_id}")
@@ -121,6 +130,24 @@ async def update_post(
 
 
 @router.delete("/{post_id}", status_code=HTTPStatus.NO_CONTENT)
-async def delete_post(post_id: PostId, writer: SocialMediaManagerUser, sanity: SanityApi) -> None:
-    """Social media managers and admins: delete any post."""
-    await service.delete_post(sanity, post_id)
+async def delete_post(
+    post_id: PostId, writer: SocialMediaManagerUser, db: DbSession, sanity: SanityApi
+) -> None:
+    """Social media managers and admins: delete any post, with its comments and likes."""
+    await service.delete_post(db, sanity, post_id)
+
+
+@router.put("/{post_id}/like")
+async def like_post(
+    post_id: PostId, user: CurrentUser, db: DbSession, sanity: SanityApi
+) -> LikeState:
+    """Like a published post. Liking it again changes nothing."""
+    count = await likes_service.like(db, sanity, user, post_id)
+    return LikeState(like_count=count, liked_by_me=True)
+
+
+@router.delete("/{post_id}/like")
+async def unlike_post(post_id: PostId, user: CurrentUser, db: DbSession) -> LikeState:
+    """Take your like back. Doing it when you don't like the post changes nothing."""
+    count = await likes_service.unlike(db, user, post_id)
+    return LikeState(like_count=count, liked_by_me=False)
