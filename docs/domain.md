@@ -244,6 +244,24 @@ All under `/api/v1/albums`, and all need an access token.
 | `POST /{id}/photos` | social media managers and admins | multipart field `image`: adds one photo to the end (201, `{id, url, width, height, created_at}`). Errors: 400 `unsupported_image`, 413 `image_too_large`, 409 `album_full`, 502 `media_unavailable` |
 | `DELETE /{id}/photos/{photo_id}` | social media managers and admins | takes a photo out (204); 404 `photo_not_found` when it isn't in that album |
 
+## Notifications
+
+What happened in the family since a member last looked. Everything a notification says is already stored, so there's **no notifications table**: they're worked out on each request from the last **30 days**, and one column, `users.notifications_seen_at`, splits them into read and unread.
+
+- **What counts:** a new post (from the first page of the posts cache; one dated in the future counts once its date arrives), a new family document, a new album once it has a photo (the gallery doesn't show an empty one), and a wish to you. **Never your own doing:** your own posts (by your Sanity author), documents and albums are left out.
+- **Unread** is what happened after `notifications_seen_at` (everything, when you've never looked). Reading them changes nothing; `POST /seen` marks everything so far as read.
+- **Birthdays** of the coming week (today and the next 7 days, never your own) come alongside, soonest first. They aren't counted as unread: they're coming, not new.
+- If the blog is down or not set up, the posts are left out and the rest still answers.
+
+### Notifications API
+
+All under `/api/v1/notifications`, and all need an access token.
+
+| Endpoint | Who | Returns |
+|---|---|---|
+| `GET /` | any member | `{items, unread, seen_at, birthdays}`: `items` newest first, at most 30, each `{kind, id, at, unread, title, slug, actor}` with `kind` one of `post`, `resource`, `album`, `wish`; `birthdays` as in `GET /wishes/upcoming-birthdays` |
+| `POST /seen` | any member | marks everything so far as read (204) |
+
 ## Profile photos
 
 Profile photos are stored in **Cloudinary**: images up to 5 MB. We store the Cloudinary ID and URL, never a local file. When a photo is replaced, the old one is deleted in the background.

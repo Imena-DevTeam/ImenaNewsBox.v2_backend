@@ -113,6 +113,8 @@ class User(TimestampMixin, Base):
     sanity_author_id: Mapped[str | None] = mapped_column(String(SANITY_ID_MAX_LENGTH), unique=True)
 
     deactivated_at: Mapped[datetime | None]
+    # When they last opened their notifications: what happened since is unread.
+    notifications_seen_at: Mapped[datetime | None]
 
     # The v1 MongoDB `_id` (an ObjectId in hex) of members imported from v1, for tracing a
     # user back to their v1 profile. Empty for everyone added in v2.

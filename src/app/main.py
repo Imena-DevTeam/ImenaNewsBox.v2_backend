@@ -18,6 +18,7 @@ from app.comments.router import router as comments_router
 from app.core.config import Settings, get_settings
 from app.core.database.session import dispose_engine
 from app.core.exceptions import NO_STORE, register_exception_handlers
+from app.notifications.router import router as notifications_router
 from app.posts.router import router as posts_router
 from app.resources.router import router as resources_router
 from app.users.router import router as users_router
@@ -86,6 +87,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         comments_router,
         albums_router,
         resources_router,
+        notifications_router,
     ):
         api.include_router(router)
     app.include_router(api)
