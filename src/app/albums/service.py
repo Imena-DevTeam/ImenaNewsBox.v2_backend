@@ -170,6 +170,9 @@ async def read_album_by_slug(db: AsyncSession, slug: str) -> AlbumRead:
 
 async def create_album(db: AsyncSession, creator: User, data: AlbumCreate) -> AlbumRead:
     """A new, empty album, its slug made from its title. Commits."""
+    # Read once, before any rollback: a rollback expires every object in the session, and
+    # reading `creator.id` after one would load it again outside the async context.
+    creator_id = creator.id
     for _ in range(3):
         album = Album(
             slug=await _free_slug(db, data.title),
@@ -177,7 +180,7 @@ async def create_album(db: AsyncSession, creator: User, data: AlbumCreate) -> Al
             place=data.place,
             taken_on=data.taken_on,
             description=data.description,
-            created_by_id=creator.id,
+            created_by_id=creator_id,
         )
         db.add(album)
         try:

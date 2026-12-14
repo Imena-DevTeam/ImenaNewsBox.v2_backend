@@ -55,6 +55,30 @@ async def test_a_writer_makes_an_album_with_a_slug_from_its_title(
     assert (album["photo_count"], album["cover"], album["photos"]) == (0, None, [])
 
 
+async def test_two_albums_made_at_once_with_one_title_both_get_made(
+    client: AsyncClient, writer: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The slug is checked, then saved: another request can take it in between. That
+    second save fails, is rolled back, and tries the next free slug."""
+    first = await _album(client, writer)
+    real_free_slug = service._free_slug
+    calls = 0
+
+    async def taken_on_the_first_try(db: Any, title: str) -> str:
+        nonlocal calls
+        calls += 1
+        # As if the slug were still free when it was checked.
+        return first["slug"] if calls == 1 else await real_free_slug(db, title)
+
+    monkeypatch.setattr(service, "_free_slug", taken_on_the_first_try)
+
+    response = await client.post(ALBUMS, json={"title": "Fête à Kigali"}, headers=writer)
+
+    assert response.status_code == 201, response.text
+    assert response.json()["slug"] == "fete-a-kigali-2"
+    assert calls == 2
+
+
 async def test_a_title_with_no_letters_still_gets_a_slug(
     client: AsyncClient, writer: dict[str, str]
 ) -> None:
