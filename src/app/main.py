@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.albums.router import router as albums_router
 from app.auth.router import router as auth_router
 from app.comments.router import router as comments_router
 from app.core.config import Settings, get_settings
@@ -83,6 +84,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         wishes_router,
         posts_router,
         comments_router,
+        albums_router,
         resources_router,
     ):
         api.include_router(router)

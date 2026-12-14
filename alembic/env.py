@@ -14,6 +14,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
 # Every feature's models must be imported here, or autogenerate won't see their tables.
+import app.albums.models
 import app.auth.models
 import app.comments.models
 import app.likes.models

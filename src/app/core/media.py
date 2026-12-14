@@ -1,7 +1,7 @@
-"""Files on Cloudinary: profile photos, and the family's PDF documents (`resources`). Only
-this module uses the SDK.
+"""Files on Cloudinary: profile photos, album photos, and the family's PDF documents
+(`resources`). Only this module uses the SDK.
 
-- **Photos** are public images: their URL goes straight to the browser.
+- **Photos** (profiles and albums) are public images: their URL goes straight to the browser.
 - **Documents** are private: uploaded as `authenticated` raw files, which Cloudinary only
   serves through a signed URL. The signed URL never leaves the server: the API downloads the
   file and streams it to a logged-in member (`open_document`).
@@ -32,6 +32,8 @@ logger = logging.getLogger(__name__)
 MAX_IMAGE_BYTES: Final = 5 * 1024 * 1024
 # Photos larger than this (in either dimension) are scaled down by Cloudinary on upload.
 MAX_IMAGE_SIDE: Final = 1024
+# Album photos are looked at full screen, so they keep more of themselves.
+MAX_ALBUM_PHOTO_SIDE: Final = 2048
 # Cloudinary's free plan refuses raw files over 10 MB.
 MAX_DOCUMENT_BYTES: Final = 10 * 1024 * 1024
 # The PDF header must appear within the first 1024 bytes (most files start with it).
@@ -82,9 +84,25 @@ class UploadedImage:
     url: str
 
 
+@dataclass(frozen=True, slots=True)
+class UploadedPhoto:
+    """An album photo, with the size it was stored at: a page needs it to lay the photo out
+    before it arrives."""
+
+    public_id: str
+    url: str
+    width: int
+    height: int
+
+
 class MediaStore(Protocol):
     async def upload_profile_photo(self, data: bytes) -> UploadedImage:
         """Upload checked image bytes (see `read_image`). Raises `MediaUnavailable`."""
+        ...
+
+    async def upload_album_photo(self, data: bytes) -> UploadedPhoto:
+        """Upload checked image bytes (see `read_image`) to the albums. Raises
+        `MediaUnavailable`."""
         ...
 
     async def delete_image(self, public_id: str) -> None:
@@ -209,6 +227,40 @@ class CloudinaryMediaStore:
             logger.warning("Cloudinary upload failed: %s", type(exc).__name__)
             raise MediaUnavailable() from exc
         return UploadedImage(public_id=result["public_id"], url=result["secure_url"])
+
+    async def upload_album_photo(self, data: bytes) -> UploadedPhoto:
+        check_image(data)
+        options = self._options()
+        try:
+            result = await run_in_threadpool(
+                cloudinary.uploader.upload,
+                ("photo", data),
+                folder=f"imena-newsbox/{self._settings.environment}/album-photos",
+                resource_type="image",
+                allowed_formats=["jpg", "png", "webp", "heic"],
+                unique_filename=True,
+                overwrite=False,
+                # A JPEG of at most 2048px a side, for the same reasons as profile photos.
+                format="jpg",
+                transformation=[
+                    {
+                        "width": MAX_ALBUM_PHOTO_SIDE,
+                        "height": MAX_ALBUM_PHOTO_SIDE,
+                        "crop": "limit",
+                    },
+                    {"quality": "auto"},
+                ],
+                **options,
+            )
+        except cloudinary.exceptions.Error as exc:
+            logger.warning("Cloudinary upload failed: %s", type(exc).__name__)
+            raise MediaUnavailable() from exc
+        return UploadedPhoto(
+            public_id=result["public_id"],
+            url=result["secure_url"],
+            width=int(result["width"]),
+            height=int(result["height"]),
+        )
 
     async def delete_image(self, public_id: str) -> None:
         try:
